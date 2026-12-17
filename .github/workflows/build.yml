@@ -51,6 +51,9 @@ jobs:
 
       - name: Sign with a throwaway key
         run: |
+          export ANDROID_HOME="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/*/ | tail -1)
+          export PATH="$BT:$PATH"
           keytool -genkeypair -v -keystore ks.jks -storepass wadani123 -keypass wadani123 \
             -alias wadani -keyalg RSA -keysize 2048 -validity 3650 -dname "CN=Wadani Test, O=Wadani, C=EG"
           apksigner sign --ks ks.jks --ks-pass pass:wadani123 \
