@@ -1,0 +1,67 @@
+name: build
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - uses: android-actions/setup-android@v3
+
+      - name: Install SDK packages
+        run: sdkmanager "platforms;android-37.2" "build-tools;37.0.0" "platform-tools"
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.9.4'
+
+      - name: Unpack source
+        run: |
+          mkdir -p src
+          cd src
+          unzip -q ../wadani-source.zip
+          echo "sdk.dir=$ANDROID_HOME" > local.properties
+
+      - name: Enable shrinking
+        run: |
+          # The repository default keeps R8 off so a 2 GB machine can still build it.
+          # The runner has 4 GB, so the published artifact is shrunk.
+          sed -i 's/isMinifyEnabled = false/isMinifyEnabled = true/' src/app/build.gradle.kts
+          sed -i 's/isShrinkResources = false/isShrinkResources = true/' src/app/build.gradle.kts
+
+      - name: Unit tests
+        run: gradle -p src :core-protocol:test --stacktrace
+
+      - name: Assemble release
+        run: gradle -p src :app:assembleRelease -x lintVitalRelease -x lintVitalAnalyzeRelease -x lintVitalReportRelease --stacktrace
+
+      - name: Sign with a throwaway key
+        run: |
+          keytool -genkeypair -v -keystore ks.jks -storepass wadani123 -keypass wadani123 \
+            -alias wadani -keyalg RSA -keysize 2048 -validity 3650 -dname "CN=Wadani Test, O=Wadani, C=EG"
+          apksigner sign --ks ks.jks --ks-pass pass:wadani123 \
+            --out wadani-0.1.0-test.apk src/app/build/outputs/apk/release/app-release-unsigned.apk
+          apksigner verify wadani-0.1.0-test.apk
+          ls -l wadani-0.1.0-test.apk
+
+      - name: Publish to the v0.1.0 release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v0.1.0
+          name: wadani 0.1.0 first build unverified
+          body: |
+            First build of the wadani Android companion for AirPods. Phase 1, unverified.
+            Built on GitHub's runners with shrinking enabled, signed with a throwaway debug key.
+            Not affiliated with Apple. AirPods is a trademark of Apple Inc.
+          files: wadani-0.1.0-test.apk
